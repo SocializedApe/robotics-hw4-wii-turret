@@ -1,0 +1,13 @@
+# whitelist: only docs, video, references (code added later)
+/*
+!/.gitignore
+!/README.md
+!/description.md
+!/NOTE.md
+!/video/
+/video/*
+!/video/turret_demo.mp4
+!/references/
+!/turret_simple/
+!/lib_patches/
+!/.gitattributes

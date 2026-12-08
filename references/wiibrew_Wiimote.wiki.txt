@@ -1,0 +1,1319 @@
+{{Cleanup||Make sections collapsable. Add a See Also section}}
+{{Wikify}}
+
+[[File:Wii-Remote-Top-surface.jpg|200px|thumb|right|Wii remote circuit board, top surface]][[File:Wii Remote uncovered.jpg|200px|thumb|right|Wii remote circuit board, bottom surface]]{{selfref|This article is a technical guide to the Wii Remote. For a high-level overview of the Wii Remote, see the [http://en.wikipedia.org/wiki/Wii_Remote Wikipedia entry].}}
+
+[[File:Wii Remote Broadcom.jpg|200px|thumb|right|Broadcom BCM2042 in a Wii remote]]The '''Wii Remote''' (informally known as the '''Wiimote''') is the Wii's main input device. It is a wireless device, using standard Bluetooth technology to communicate with the Wii. It is built around a [http://www.broadcom.com/products/Bluetooth/Bluetooth-RF-Silicon-and-Software-Solutions/BCM2042 Broadcom BCM2042] bluetooth System-on-a-chip, and contains multiple peripherals that provide data to it, as well as an expansion port for external add-ons. The Wii Remote uses (and, at times, abuses) the standard Bluetooth HID protocol to communicate with the host, which is directly based upon the [http://en.wikipedia.org/wiki/USB_human_interface_device_class USB HID] standard. As such, it will appear as a standard input device to any Bluetooth host. However, the Wii Remote does not make use of the standard data types and HID descriptor, and only describes its report format length, leaving the actual contents undefined, which makes it useless with standard HID drivers (but some [[Wiimote Driver]]s exist). The Wii Remote actually uses a fairly complex set of operations, transmitted through HID Output reports, and returns a number of different data packets through its Input reports, which contain the data from its peripherals.
+
+= Summary =
+
+Reverse engineering and documenting all of the Wii Remote's features is a work in progress. Here are the known features and their status:
+
+{| style="background-color: #eef; border-collapse: collapse; padding: 0.2em 0.2em 0.2em 0.2em;"
+|-
+| style="border: 1px solid #ccc; padding: 0.2em; width: 14em;" | '''[[#Bluetooth Communication | Bluetooth Communication]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | Connecting to the Wii Remote and listening for connections works.
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#Core Buttons | Core Buttons]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | All working.
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#Accelerometer | Accelerometer]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | All working.
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#IR Camera | IR Camera]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | All working.
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#Power Button | Power Button]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | All working.
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#Speaker | Speaker]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | All working.
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#Player LEDs | Player LEDs]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | All working.
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#Status Information | Status Information]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonGreen.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | Battery and extension info in Status Report
+|-
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''[[#Extension Controllers | Extension Controllers]]'''
+| style="border: 1px solid #ccc;" | [[File:ButtonYellow.png|16px]]
+| style="border: 1px solid #ccc; padding: 0.2em;" | Official extensions are supported, however many 3rd party extensions are not understood. See [[Wiimote/Extension_Controllers | Extension Controllers page]] 
+|-
+| colspan="3" style="border: 0px; background-color: #ffffff; " |
+{|align="center" style="margin-top: 2px; font-size: 8pt; background-color:#e4e4f4;border:1px solid #ccc; border-collapse: collapse;"
+| style="padding: 0.2em; border: 1px solid #ccc;" | '''Legend'''
+| style="padding: 0.2em;"| [[File:ButtonGreen.png|16px]] Perfect or near-perfect
+| style="padding: 0.2em;"| [[File:ButtonYellow.png|16px]] Usable but not complete
+| style="padding: 0.2em;"| [[File:ButtonRed.png|16px]] Unusable
+|}
+|}
+
+= Bluetooth Communication =
+The Wiimote communicates with a host via standard Bluetooth protocols. The Wiimote can be placed into discoverable mode for 20s by pressing the Sync button on its back under the battery cover, or placed into a special temporary/"guest" discoverable mode by pressing the 1 and 2 buttons simultaneously when off. While most operating systems will consider a paired Wiimote to be 'bonded' regardless of which mode the Wiimote is connected with, the Wiimote will not bond to the host machine if in temporary mode, and will need to be re-paired to use again later.
+
+When in a discoverable mode, a number of the player LEDs based on the battery level will blink. With full battery, all four LEDs will blink, and the lower the battery level, the fewer LEDs will blink. During device inquiry, the host will find all discoverable nearby Wiimotes. Now the host can establish a Bluetooth baseband connection to the Wiimote. After a baseband connection is established, regardless of if bonding is desired, the host must send an authentication request to the Wiimote and begin [[#Bluetooth Pairing |pairing]].
+
+Once authentication has been established, the [[#HID Interface |HID data channel 0x13 can be opened]] and used for reading and writing reports from/to the Wiimote. Older Wiimotes (RVL-CNT-01) allowed the data channel to be opened before authentication, but the newer RVL-CNT-01-TR models will shut down immediately if this connection is made '''before''' authentication is established, so the most compatible method is to simply wait to open the data channel until afterwards.
+
+== Bluetooth Pairing ==
+The Wiimote supports the legacy Bluetooth pairing method, which involves sending a PIN to the Wiimote. Bluetooth pairing is ''technically'' not required to use older (RVL-CNT-01) Wiimotes, but this is not supported by the newer RVL-CNT-01-TR models. '''Pairing''' does not mean the same thing as '''bonding''', and you can temporarily pair to a device without them being bonded.
+
+Bluetooth pairing must be initiated by the host by sending an "Authentication Requested" HCI command. The Wiimote will ask the host for a link key, which can be provided if the Wiimote has been previously bonded, but if the host has no such link key, the request must be rejected and a PIN code will then be requested. The PIN required is different depending on if using the Sync button (bonding) or 1 + 2 (temporary/guest). The PIN code for bonding is the binary Bluetooth address of the host machine, in reverse, while the code for temporary pairing is the binary Bluetooth address of the Wiimote, also in reverse. For example, if the Bluetooth address of your device is 11:22:33:44:55:66, then the bytes of the PIN will be 0x66 0x55 0x44 0x33 0x22 0x11. Normally, Bluetooth PINs are expected to be ASCII strings, not binary, which means that pairing Wiimotes through OS pairing prompts can be challenging due to the input methods expecting strings, but there are other interfaces that can be used to pair Bluetooth devices on most operating systems.
+
+After sending the PIN to the Wiimote via a PIN code request reply HCI command, the Wiimote will return an "Authentication Complete" command and the pairing is established. If the devices have bonded as well, a link key notification event will be received, and this link key can be stored for later authentication.
+
+If the host successfully bonded with the Wiimote '''and established a data pipe HID connection''', the Wiimote will bond with the host and enable ''single press reconnection''. That means if the Wiimote is disconnected from the host, it will actively seek out and request to connect to the host if '''any''' button is pressed. After establishing the connection, the wiimote sends a [[#Data Reporting |button input report]], which allows the host to see what button was pressed.
+
+The new Bluetooth pairing method known as SSP (Secure Simple Pairing) is not supported.
+
+The Wiimote has space for several host addresses (at least 3 are known to work) so it can be bonded with more than one host (like a PC or Wii) and will try to reconnect to these hosts in reverse order from when they were bonded. If buttons 1 and 2 or the Sync button on its back are pressed, the Wiimote will not actively attempt to connect to its saved hosts, but instead places itself in discoverable mode and waits for incoming connections, so that Bluetooth pairing does not conflict with normal host connections.
+
+It is not currently known how to remove host addresses from the Wiimote. However, with some investigation, it should be possible to locate them in the EEPROM and manipulate them. If this is considered a security issue, then don't bond your devices.
+
+== SDP information ==
+When queried with the Bluetooth Service Discovery Protocol ([https://web.archive.org/web/20131006043725/http://www.palowireless.com/infotooth/tutorial/sdp.asp SDP]), the Wii Remote reports back a great deal of information. In particular, it reports:
+{| class="datagrid" style="border: 1px solid #ccc; background-color: #eef;"
+|-
+| 
+| Wii Remote/old Wii Remote Plus
+| new Wii Remote Plus
+|-
+| '''Name'''
+| Nintendo RVL-CNT-01
+| Nintendo RVL-CNT-01-TR
+|-
+| '''Vendor ID'''
+| 0x057e
+| 0x057e
+|-
+| '''Product ID'''
+| 0x0306
+| 0x0330
+|-
+| '''Major Device Class'''
+| 1280
+| ?
+|-
+| '''Minor Device Class'''
+| 4
+| ?
+|-
+| '''Service Class'''
+| 0
+| ?
+|-
+| '''(Summary of all Class Values)'''
+| 0x002504
+| 0x000508
+|}
+
+== HID Interface ==
+Establishing a HID connection with the Wii Remote can be done on PSM 0x11 for the control pipe and PSM 0x13 for the data pipe using the Bluetooth L2CAP protocol. On Windows you don't need to deal with L2CAP yourself, and can use high-level windows HID functions. However, the data pipe '''must''' only be established ''after'' authentication has succeeded, or else newer RVL-CNT-01-TR model Wiimotes will immediately turn themselves off.
+
+The HID standard allows devices to be self-describing, using a HID descriptor block. This block includes an enumeration of reports that the device understands. A report can be thought of similar to a network port assigned to a particular service. Reports are unidirectional however, and the HID descriptor lists for each port the direction (Input or Output) and the payload size for each port. Like all Bluetooth HID devices, the Wii Remote reports its HID descriptor block when queried using the SDP protocol. However, no information regarding the actual data units within each report is returned, only the length in bytes.
+
+Note: An "Input" report is sent by the Wii Remote to the host. An "Output" report is sent by the host to the Wii Remote. When using a Wii Remote, all input reports are prepended with 0xa1 and all output reports are prepended with 0xa2; this is the "(a2)" in many example reports below. Output reports are sent over the data pipe, which is also used to read input reports (thus, the control pipe is essentially unused).
+
+The original Wiimotes (RVL-CNT-01) allowed sending commands using SET REPORT (0x52) over the control pipe, instead of using the data pipe; however, this form does not work on the newer RVL-CNT-01-TR model, and as such is not recommended.
+
+These are the reports the Wii Remote uses, and their use:
+{| class="datagrid" style="border: 1px solid #bbb;"
+|- class="tint-grey"
+| '''I'''/'''O'''
+| '''ID(s)'''
+| '''Size'''
+| '''Function'''
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x10
+| 1
+| [[#Rumble|Rumble]]
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x11
+| 1
+| [[#Player LEDs | Player LEDs]]
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x12
+| 2
+| [[#Data Reporting | Data Reporting]] mode
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x13
+| 1
+| [[#IR Camera | IR Camera]] Enable
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x14
+| 1
+| [[#Speaker | Speaker]] Enable
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x15
+| 1
+| [[#Status Information| Status Information]] Request
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x16
+| 21
+| Write [[#Memory and Registers | Memory and Registers]]
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x17
+| 6
+| Read [[#Memory and Registers | Memory and Registers]]
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x18
+| 21
+| [[#Speaker | Speaker]] Data
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x19
+| 1
+| [[#Speaker | Speaker]] Mute
+|- class="tint-blue-light"
+| class="text-center" | O
+| 0x1a
+| 1
+| [[#IR Camera | IR Camera]] Enable 2
+|- class="tint-green-light"
+| class="text-center" | I
+| 0x20
+| 6
+| [[Wiimote#0x20:_Status | Status Information]]
+|- class="tint-green-light"
+| class="text-center" | I
+| 0x21
+| 21
+| Read [[#Memory and Registers | Memory and Registers]] Data
+|- class="tint-green-light"
+| class="text-center" | I
+| 0x22
+| 4
+| [[#0x22: Acknowledge output report, return function result|Acknowledge output report, return function result]]
+|- class="tint-green-light"
+| class="text-center" | I
+| 0x30-0x3f
+| 2-21
+| [[#Data Reporting | Data reports]]
+|}
+
+For clarity, the convention in this document is to show packets including the Bluetooth-HID command (in parentheses), report ID, and payload, as described in sections 7.3 and 7.4 of the [http://www.bluetooth.com/SiteCollectionDocuments/HID_SPEC_V10.pdf Bluetooth HID specification]. Each byte is written out in hexadecimal, without the 0x prefix, separated by spaces. For example,
+
+ (a1) 30 00 00
+
+is a DATA input packet (0xa1), on channel 0x30, with the two byte payload 0x00, 0x00. When using higher level HID functions rather than Bluetooth functions, the bytes in parentheses will never be present.
+
+Force Feedback is accessible through the first byte of ALL output reports in the same way. This is not included above to avoid clutter.
+
+=== Output Report common information ===
+
+The first byte in many Output reports has a similar meaning. In every single Output Report, bit 0 (0x01) of the first byte controls the Rumble feature. Additionally, bit 2 (0x04) is used in several Output Reports as the ON/OFF flag for the specific feature controlled by it. For example, sending 0x04 to Report 0x19 (Speaker Mute) will mute the speaker:
+ (a2) 19 04
+
+Sending 0x00 will unmute it:
+ (a2) 19 00
+
+These Output Reports share the above behavior: Data Reporting Mode (0x12), IR Camera Enable (0x13), Speaker Enable (0x14), Speaker Mute (0x19), IR Enable 2 (0x1a).
+
+=== Input Report common information ===
+
+The first two bytes of ALL input reports, except 0x3d, contain the Core Buttons (BB BB). This includes all the 0x2~ status reports, not just the 0x3~ data reports. 0x3d is an exception, since it only returns expansion information.
+
+= Status Reporting =
+
+== 0x20: Status ==
+To request the status report, send anything to Output Report 0x15. The Status Report will also be automatically sent when an [[#Extension Controllers | Extension Controller]] is connected or disconnected.
+
+This will request the status report (and turn off [[#Rumble | rumble]]):
+ (a2) 15 00
+
+This report is sent either on request (in response to report 0x15), or in response to an expansion being plugged in or unplugged (or synced if wireless). If this report is received when not requested, the application 'MUST' send report 0x12 to change the data reporting mode, otherwise no further data reports will be received.
+
+ (a1) 20 BB BB LF 00 00 VV
+
+BBBB is the core [[#Buttons | Buttons]] data. VV is the current battery level, L is the LED state, and F is a bitmask of flags indicating, whether the battery is flat, whether an expansion is currently connected, etc.
+
+The Wii Remote can report its status, which includes the state of a few basic settings, the status of the [[#Extension Controllers | Extension Controller]] (connected or disconnected), and the battery level.
+
+VV is the current battery level, and LF is a bitmask of flags:
+{| class="datagrid"
+|- class="tint-grey text-center"
+| '''Bit'''
+| '''Mask'''
+| style="background-color: #ddf;" | '''Meaning'''
+|- class="tint-grey-light"
+| class="text-center" | 0
+| class="text-center" | 0x01
+| class="tint-blue-light" | Battery is nearly empty
+|- class="tint-grey-light"
+| class="text-center" | 1
+| class="text-center" | 0x02
+| class="tint-blue-light" | An [[#Extension Controllers | Extension Controller]] is connected
+|- class="tint-grey-light"
+| class="text-center" | 2
+| class="text-center" | 0x04
+| class="tint-blue-light" | [[#Speaker | Speaker]] enabled
+|- class="tint-grey-light"
+| class="text-center" | 3
+| class="text-center" | 0x08
+| class="tint-blue-light" | IR camera enabled
+|- class="tint-grey-light"
+| class="text-center" | 4
+| class="text-center" | 0x10
+| class="tint-blue-light" | [[#Player LEDs | LED]] 1
+|- class="tint-grey-light"
+| class="text-center" | 5
+| class="text-center" | 0x20
+| class="tint-blue-light" | [[#Player LEDs | LED]] 2
+|- class="tint-grey-light"
+| class="text-center" | 6
+| class="text-center" | 0x40
+| class="tint-blue-light" | [[#Player LEDs | LED]] 3
+|- class="tint-grey-light"
+| class="text-center" | 7
+| class="text-center" | 0x80
+| class="tint-blue-light" | [[#Player LEDs | LED]] 4
+|}
+
+== 0x21: Read Memory Data ==
+This report is sent when a read memory request is made. It returns 1 to 16 bytes of data at a time.
+
+ (a1) 21 BB BB SE AA AA DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD
+
+BBBB is the core [[#Buttons | Buttons]] data. 
+
+S (high nybble of SE) is the size in bytes, minus one, for the current data packet. This is 0xf (16 bytes) for all but the last packet, where it might be less if the requested number of bytes is not a multiple of 16.
+
+E (low nybble of SE) is the error flag. Known error values are 0 for no error, 7 when attempting to read from a write-only register or an expansion that is not connected, and 8 when attempting to read from nonexistant memory addresses. 
+
+AA AA are the 2 least significant bytes of the absolute memory address of the first byte of data returned (the high byte of the offset is not returned, and neither is whether it is a register or memory that is being used. Thus, this must be known from the read request). 
+
+The DD bytes are the data, padded with zeroes to 16 bytes. If more than 16 bytes are requested, multiple packets will be received, with AA AA addresses increasing by 16 each time.
+
+== 0x22: Acknowledge output report, return function result ==
+
+This input report is sent to the host to report an error related to an output report, or the function result from that output report. It is sent when bit 1 of the first byte of any output report is set.
+
+ (a1) 22 BB BB RR EE
+
+BBBB is the core [[#Buttons | Buttons]] data. 
+
+RR is the output report number that the Wii remote is acknowledging it received.
+
+EE is the error code or function result. 
+00 = success. 
+03 = error.
+04 = unknown (possibly returned by report 0x16, 0x17 or 0x18)
+05 = unknown (possibly returned by report 0x12). 
+08 = unknown (possibly returned by report 0x16).
+07 = no extension (returned by report 0x16)
+
+= Data Reporting =
+
+The Wii Remote has a number of different data reporting modes. Each of these modes combines certain Core data features with data from external peripherals, and sends it to the host through one of the report IDs, determined by the mode. The data format from the peripherals is determined by the peripherals themselves, all the Wii Remote controller does is pull bytes from them and send them out to the host. Due to this, certain feature combinations are not available, as there are not enough bytes for them in any of the output modes.
+
+The Data Reporting Mode is set by sending a two-byte command to Report 0x12:
+
+ (a2) 12 TT MM
+
+Bit 2 of TT specifies whether continuous reporting is desired. If bit 2 (0x04) is set, the Wii Remote will send reports whether there has been any change to the data or not. Otherwise, the Wii Remote will only send an output report when the data has changed.
+
+MM specifies the Reporting Mode. Each Mode is specified by the Output Report ID that the data will be sent to. For example, this will set mode to 0x33:
+ (a2) 12 00 33
+
+Data will then arrive through Input Report 0x33.
+
+Upon powerup, the Data Reporting Mode defaults to 0x30. Following a connection or disconnection event on the Extension Port, data reporting is disabled and the Data Reporting Mode must be reset before new data can arrive.
+
+Modes which include Accelerometer data also embed part of it in the unused Buttons bits. In all modes except for 0x3e/0x3f, the Buttons data includes the LSBs of the Accelerometer data. In mode 0x3e/0x3f, the interleaved Buttons data includes the Z-axis Accelerometer data.
+
+== 0x30: Core Buttons ==
+This mode returns data from the buttons in the Wii Remote:
+
+ (a1) 30 BB BB
+
+BBBB is the core [[#Buttons | Buttons]] data.
+
+== 0x31: Core Buttons and Accelerometer ==
+This mode returns data from the buttons and the accelerometer in the Wii Remote:
+
+ (a1) 31 BB BB AA AA AA
+
+BBBB is the core [[#Buttons | Buttons]] data. AA AA AA is the [[#Accelerometer | Accelerometer]] data.
+
+== 0x32: Core Buttons with 8 Extension bytes ==
+This mode returns data from the buttons in the Wii Remote, and data from an extension controller connected to it:
+
+ (a1) 32 BB BB EE EE EE EE EE EE EE EE
+
+BBBB is the core [[#Buttons | Buttons]] data. The 8 EE bytes are from the [[#Extension Controllers | Extension Controller]] currently connected to the Wii Remote.
+
+== 0x33: Core Buttons and Accelerometer with 12 IR bytes ==
+This mode returns data from the buttons, accelerometer, and IR Camera in the Wii Remote:
+
+ (a1) 33 BB BB AA AA AA II II II II II II II II II II II II 
+
+BBBB is the core [[#Buttons | Buttons]] data. AA AA AA is the [[#Accelerometer | Accelerometer]] data. The 12 II bytes are from the built-in [[#IR Camera | IR Camera]].
+
+== 0x34: Core Buttons with 19 Extension bytes ==
+This mode returns data from the buttons in the Wii Remote, and data from an extension controller connected to it:
+
+ (a1) 34 BB BB EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE 
+
+BBBB is the core [[#Buttons | Buttons]] data. The 19 EE bytes are from the [[#Extension Controllers | Extension Controller]] currently connected to the Wii Remote.
+
+== 0x35: Core Buttons and Accelerometer with 16 Extension Bytes ==
+This mode returns data from the buttons and accelerometer in the Wii Remote, and data from an extension controller connected to it:
+
+ (a1) 35 BB BB AA AA AA EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE
+
+BBBB is the core [[#Buttons | Buttons]] data. AA AA AA is the [[#Accelerometer | Accelerometer]] data. The 16 EE bytes are from the [[#Extension Controllers | Extension Controller]] currently connected to the Wii Remote.
+
+== 0x36: Core Buttons with 10 IR bytes and 9 Extension Bytes ==
+This mode returns data from the buttons and IR camera in the Wii Remote, and data from an extension controller connected to it:
+
+ (a1) 36 BB BB II II II II II II II II II II EE EE EE EE EE EE EE EE EE
+
+BBBB is the core [[#Buttons | Buttons]] data. The 10 II bytes are from the built-in [[#IR Camera | IR Camera]], and the 9 EE bytes are from the [[#Extension Controllers | Extension Controller]] currently connected to the Wii Remote.
+
+== 0x37: Core Buttons and Accelerometer with 10 IR bytes and 6 Extension Bytes ==
+This mode returns data from the buttons, accelerometer, and IR camera in the Wii Remote, and data from an extension controller connected to it:
+
+ (a1) 37 BB BB AA AA AA II II II II II II II II II II EE EE EE EE EE EE
+
+BBBB is the core [[#Buttons | Buttons]] data. AA AA AA is the [[#Accelerometer | Accelerometer]] data. The 10 II bytes are from the built-in [[#IR Camera | IR Camera]], and the 6 EE bytes are from the [[#Extension Controllers | Extension Controller]] currently connected to the Wii Remote.
+
+== 0x3d: 21 Extension Bytes ==
+This mode returns data from an extension controller connected to the Wii Remote. It is the only input report that does not include core buttons.
+
+ (a1) 3d EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE EE
+
+The 21 EE bytes are from the [[#Extension Controllers | Extension Controller]] currently connected to the Wii Remote.
+
+== 0x3e / 0x3f: Interleaved Core Buttons and Accelerometer with 36 IR bytes ==
+Both 0x3e and 0x3f are equivalent, and return data alternately through report IDs 0x3e and 0x3f. The data is interleaved, and is returned at half the speed of other modes (as two reports are needed for a single data unit). This mode returns data from the buttons, accelerometer, and IR camera in the Wii Remote:
+
+ (a1) 3e BB BB AA II II II II II II II II II II II II II II II II II II
+ (a1) 3f BB BB AA II II II II II II II II II II II II II II II II II II
+
+BBBB is the core button data, as specified in the [[#Buttons | Buttons]] section. AA AA is the [[#Accelerometer | Accelerometer]] data, in a format specific to this mode described in the [[#Interleaved Accelerometer Reporting| Interleaved Accelerometer Reporting]] section. The 36 II bytes are from the built-in [[#IR Camera | IR Camera]].
+
+= Memory and Registers =
+The Wii Remote includes a built-in [[#EEPROM Memory | EEPROM memory]], part of which is accessible to the user to store that. This user part is used to store calibration constants, as well as the Mii Data. Additionally, many peripherals on the Wii Remote have [[#Control Registers | registers]] which are accessible through a portion of the address space.
+
+Both built-in memory and peripheral registers are accessed using the same reports, where a flag is used to select between the two.
+
+== Reading and Writing ==
+
+To read data, commands are sent to Output Report 0x17:
+
+ (a2) 17 MM FF FF FF SS SS
+
+FF FF FF is the offset, and SS SS is the size to read in bytes (both in big-endian format). Bit 2 (0x04) of MM selects the address space. Clearing this bit results in reading from [[#EEPROM Memory | EEPROM Memory]], while setting it results in reading from the [[#Control Registers | control registers]]. Setting bit 3 (0x08) also works to access registers, but setting both results in errors. As with all other reports, it also includes the Rumble flag, which must be set to the current rumble state to avoid affecting it.
+
+Data read is returned through Input Report 0x21:
+
+ (a1) 21 BB BB SE FF FF DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD
+
+BB BB is the state of the buttons on the Wii Remote. During data reads, regular input reporting is temporarily suspended. Button data is available through the data input reports, but no other input data can be collected while the transfer lasts. FF FF is the offset expressed in absolute memory address of the Wii remote memory for the first byte of data returned (the high byte of the offset is not returned, and neither is which data memory is being used. Thus, this must be known from the read request). E (low nybble of SE) is the error flag. Known error values are 0 for no error, 7 when attempting to read from a write-only register, and 8 when attempting to read from nonexistant memory. S (high nybble of SE) is the size in bytes, minus one, for the current data packet. This is 0xf (16 bytes) for all but the last packet, where it might be less if the requested number of bytes is not a multiple of 16. The DD bytes are the data, padded with zeroes to 16 bytes. If more than 16 bytes are requested, multiple packets will be received, with FF FF offsets increasing by 16 each time.
+
+To write data, commands are sent to Output Report 0x16:
+
+ (a2) 16 MM FF FF FF SS DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD
+
+The meaning of the bytes is the same as during reads, except that size can be a maximum of 16 bytes (as there is only space for that much data), and the actual data to write follows (the DD bytes), padded out to 16 bytes.
+
+Some kind of acknowledgement is received on Input Report 0x22. This has not been investigated yet.
+
+== EEPROM Memory ==
+[[File:Wii Remote Flash.jpg|thumb|right|Wii remote Flash memory chip|]]There is a 128kbit (= 16kB) EEPROM chip ([http://www.st.com/stonline/products/literature/ds/4578/m24128-bw.pdf Data Sheet] / [http://www.sparkfun.com/tutorial/WiiRemote/NintendoWii-I2C-Data.zip Full EEPROM dump from a sample Wii Remote]) in the Wii Remote. Part of its contents include code for the built-in microcontroller, and a generic section which can be freely read and written by the host. This section is 0x1700 bytes long, and part of this memory is used to store the  [[Wiimote/Mii Data|Mii Data]]. It can be accessed by reading from/writing to addresses 0x0000-0x16FF in the Wii Remote's virtual memory space; in the actual EEPROM chip, the data is located at 0x0070-0x176F. 
+
+The [[Wiimote/Firmware|firmware stored in the Wiimote has been disassembled]].
+
+The [http://www.broadcom.com/products/Bluetooth/Bluetooth-RF-Silicon-and-Software-Solutions/BCM2042 BCM2042] microcontroller built into the Wii Remote includes a large 108kb on-chip ROM section for storing firmware. If the EEPROM chip really contains code for the BCM2042 then this was probably done to make firmware updates possible, so there might be a way of accessing the other parts of the EEPROM via Bluetooth as well.
+From the [http://www.broadcom.com/collateral/pb/2042-PB03-R.pdf BCM2042 Product Brief]: "ROM-based design eliminates external flash memories; Flash option offered to support feature development".
+
+On a virgin Wii Remote, acquired separately (not bundled with a Wii), that has never communicated with any device (except the PC used to dump the memory contents), most of the memory is blank (0x00). However, the first few bytes contain some information:
+
+ 0000:  A1 AA 8B 99 AE 9E 78 30 A7 74 D3 A1 AA 8B 99 AE
+ 0010:  9E 78 30 A7 74 D3 82 82 82 15 9C 9C 9E 38 40 3E
+ 0020:  82 82 82 15 9C 9C 9E 38 40 3E 00 00 00 00 00 00
+ 0030:  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+This can be better visualized as two sequences, each one repeated twice:
+ 0000:  A1 AA 8B 99 AE 9E 78 30 A7 74 D3
+ 000B:  A1 AA 8B 99 AE 9E 78 30 A7 74 D3
+ 0016:  82 82 82 15 9C 9C 9E 38 40 3E
+ 0020:  82 82 82 15 9C 9C 9E 38 40 3E
+
+These are two blocks of calibration data (for redundancy), where the last byte of each is a checksum (all prior bytes plus 0x55). Nintendo's libraries will only use a calibration block if its checksum is correct, falling back to the second one if the first one is incorrect, and falling back to default values otherwise.
+
+The first block contains calibration data related to the IR camera: the position of 4 reference values.  Nintendo's code uses this to compute a center offset, scale, and possibly an angle offset.  It also looks like the values could appear in any order; code exists to check for values in each quadrant (below and above x=512 and y=384).
+
+{| class="datagrid text-center"
+|- class="tint-grey"
+| class="grid-corner" colspan="2" | &nbsp;
+| class="text-center" colspan="8"| '''Bit'''
+|- class="tint-green-dark"
+| class="tint-grey" colspan="2" | '''Byte'''
+| class="grid-bit" | '''7'''
+| class="grid-bit" | '''6'''
+| class="grid-bit" | '''5'''
+| class="grid-bit" | '''4'''
+| class="grid-bit" | '''3'''
+| class="grid-bit" | '''2'''
+| class="grid-bit" | '''1'''
+| class="grid-bit" | '''0'''
+|- class="tint-green"
+| class="tint-grey-light" | 0x00
+| class="tint-grey-light" | 0x0B
+| colspan="8" | '''X 1'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x01
+| class="tint-grey-light" | 0x0C
+| colspan="8" | '''Y 1'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x02
+| class="tint-grey-light" | 0x0D
+| colspan="2" | '''Y 1'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X 1'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''Y 2'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X 2'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x03
+| class="tint-grey-light" | 0x0E
+| colspan="8" | '''X 2'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x04
+| class="tint-grey-light" | 0x0F
+| colspan="8" | '''Y 2'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x05
+| class="tint-grey-light" | 0x10
+| colspan="8" | '''X 3'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x06
+| class="tint-grey-light" | 0x11
+| colspan="8" | '''Y 3'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x07
+| class="tint-grey-light" | 0x12
+| colspan="2" | '''Y 3'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X 3'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''Y 4'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X 4'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x08
+| class="tint-grey-light" | 0x13
+| colspan="8" | '''X 4'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x09
+| class="tint-grey-light" | 0x14
+| colspan="8" | '''Y 4'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x0A
+| class="tint-grey-light" | 0x15
+| colspan="8" | '''Checksum'''
+|}
+
+The data given above decodes to (0A1, 2AA), (399, 2AE), (39E, 078), (0A7, 074).
+
+{{Collapse|title=Additional examples|text=<ul><li><code>b4 b8 b8 a0 ad b6 66 30 a5 61 18</code>: (3B4, 2B8), (0A0, 2B8), (3B6, 066), (0A5, 030)</li><li><code>70 5e 03 7b 50 83 9b b8 7a a5 e6</code>: (070, 05E), (37B, 003), (383, 29B), (07A, 2B8)</li><li><code>83 9b 80 7e 50 8a 4c 3b 8d 98 f7</code>: (083, 29B), (07E, 080), (38A, 04C), (38D, 23B)</li><li><code>6f a9 8b 7d ae 78 5d 03 83 67 e5</code>: (06F, 2A9), (37D, 28B), (078, 05D), (383, 003)</li></ul>}}
+
+The four bytes starting at 0x0016 and 0x0020 store the calibrated zero offsets for the accelerometer (high 8 bits of X,Y,Z in the first three bytes, low 2 bits packed in the fourth byte as --XXYYZZ). The four bytes at 0x001A and 0x24 store the force of gravity on those axes. The byte at 0x1e and 0x28 seems to be unused, but apparently used to contain flags related to the speaker volume and the rumble motor (Nintendo games will print a debug message related to it but do not seem to use the value elsewhere).  On all checked remotes, that byte has been 0x40.
+
+{| class="datagrid text-center"
+|- class="tint-grey"
+| class="grid-corner" colspan="2" | &nbsp;
+| class="text-center" colspan="8"| '''Bit'''
+|- class="tint-green-dark"
+| class="tint-grey" colspan="2" | '''Byte'''
+| class="grid-bit" | '''7'''
+| class="grid-bit" | '''6'''
+| class="grid-bit" | '''5'''
+| class="grid-bit" | '''4'''
+| class="grid-bit" | '''3'''
+| class="grid-bit" | '''2'''
+| class="grid-bit" | '''1'''
+| class="grid-bit" | '''0'''
+|- class="tint-green"
+| class="tint-grey-light" | 0x16
+| class="tint-grey-light" | 0x20
+| colspan="8" | '''0G X Acceleration'''<span class="txt-dim">&lt;<span class="txt-bits">9:2</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x17
+| class="tint-grey-light" | 0x21
+| colspan="8" | '''0G Y Acceleration'''<span class="txt-dim">&lt;<span class="txt-bits">9:2</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x18
+| class="tint-grey-light" | 0x22
+| colspan="8" | '''0G Z Acceleration'''<span class="txt-dim">&lt;<span class="txt-bits">9:2</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x19
+| class="tint-grey-light" | 0x23
+| class="tint-grey txt-faint" colspan="2" | 0
+| colspan="2" | '''0G X Acc'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+| colspan="2" | '''0G Y Acc'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+| colspan="2" | '''0G Z Acc'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x1A
+| class="tint-grey-light" | 0x24
+| colspan="8" | '''1G X Acceleration'''<span class="txt-dim">&lt;<span class="txt-bits">9:2</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x1B
+| class="tint-grey-light" | 0x25
+| colspan="8" | '''1G Y Acceleration'''<span class="txt-dim">&lt;<span class="txt-bits">9:2</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x1C
+| class="tint-grey-light" | 0x26
+| colspan="8" | '''1G Z Acceleration'''<span class="txt-dim">&lt;<span class="txt-bits">9:2</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x1D
+| class="tint-grey-light" | 0x27
+| class="tint-grey txt-faint" colspan="2" | 0
+| colspan="2" | '''1G X Acc'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+| colspan="2" | '''1G Y Acc'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+| colspan="2" | '''1G Z Acc'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 0x1E
+| class="tint-grey-light" | 0x28
+| '''Motor'''
+| colspan="7" | '''Volume'''
+|- class="tint-green"
+| class="tint-grey-light" | 0x1F
+| class="tint-grey-light" | 0x29
+| colspan="8" | '''Checksum'''
+|}
+
+At 0x16D0, there is some more unknown data:
+
+ 16D0:  00 00 00 FF 11 EE 00 00 33 CC 44 BB 00 00 66 99
+ 16E0:  77 88 00 00 2B 01 E8 13 00 00 00 00 00 00 00 00
+ 16F0:  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+In contrast to the data at 0x0000, this data seems to differ in only a few bytes between different Wii Remotes.
+
+The "User Data" section appears to start with a 0x38-byte header, repeated twice (so 0x70 bytes total).  The header starts with an 8-byte timestamp (from TBL and TBU; 1/60750000ths of a second since January 1 2000).  That is followed by a 34-byte (17 characters, or 16 excluding the null terminator) Unicode name (which does not necessarily match the game's name), followed by the 4-byte game ID, then the application type (the value at 0x80003184).  Then there is a checksum (at 0x2f), which is the sum of bytes 0 through 0x2e plus 0x55.  Bytes 0x30 through 0x37 do not seem to be used and were all 0.
+
+Known memory ranges are listed below.
+
+{| class="datagrid"
+|- class="tint-grey"
+| class="tint-green" | '''Start'''
+| class="tint-blue" | '''End'''
+| class="tint-grey" | '''Length'''
+| class="tint-red" | '''Initial Value'''
+| class="tint-grey" | '''Use'''
+|- class="tint-grey"
+| class="tint-green" | 0x0000
+| class="tint-blue" | 0x0029
+| class="tint-grey" | 0x002A
+| class="tint-red" | See above
+| class="tint-grey" | Calibration values / pre-set data
+|- class="tint-grey"
+| class="tint-green" | 0x002A
+| class="tint-blue" | 0x0FC9
+| class="tint-grey" | 0x0FA0
+| class="tint-red" | Zeroed
+| class="tint-grey txt-faint" | User data / Unknown uses
+|- class="tint-grey"
+| class="tint-green" | 0x0FCA
+| class="tint-blue" | 0x12B9
+| class="tint-grey" | 0x02f0
+| class="tint-red" | Zeroed
+| class="tint-grey" | [[Wiimote/Mii Data|Mii Data]] block 1
+|- class="tint-grey"
+| class="tint-green" | 0x12BA
+| class="tint-blue" | 0x15A9
+| class="tint-grey" | 0x02f0
+| class="tint-red" | Zeroed
+| class="tint-grey" | [[Wiimote/Mii Data|Mii Data]] block 2
+|- class="tint-grey"
+| class="tint-green" | 0x15AA
+| class="tint-blue" | 0x16CF
+| class="tint-grey" | 0x0126
+| class="tint-red" | Zeroed
+| class="tint-grey txt-faint" | Unknown / Unused
+|- class="tint-grey"
+| class="tint-green" | 0x16D0
+| class="tint-blue" | 0x16FF
+| class="tint-grey" | 0x0030
+| class="tint-red" | See above
+| class="tint-grey txt-faint" | Unknown data
+|}
+
+The top byte of the address is unused, which means memory is mirrored every 0x10000 bytes. Reading from unused addresses where the low 16 bits are >= 0x1700 will result in error returns.
+
+== Control Registers ==
+
+The Wii Remote has several memory mapped register spaces corresponding to different peripherals in it. These include the [[#Speaker | Speaker]], [[#Extension Controllers | Extension Controllers]], and the [[#IR Camera | IR Camera]].
+
+{{BoxCenter|'''Reminder'''<br />Remember to set bit 2 (0x04) on the first byte of the Output Report, otherwise you'll overwrite EEPROM memory!}}
+
+The peripheral to access is selected by the first byte of the address, and the lower 16 bits specify the register to access within that peripheral. The lowest bit of the high byte is ignored, which means every peripheral is mirrored at its address + 0x10000. Known peripherals are listed below:
+
+{| class="datagrid"
+|- class="tint-grey"
+| class="tint-green" | '''Start'''
+| class="tint-blue" | '''End'''
+| class="tint-grey" | '''Use'''
+|- class="tint-grey"
+| class="tint-green" | 0xA20000
+| class="tint-blue" | 0xA20009
+| class="tint-grey" | [[#Speaker | Speaker]] settings
+|- class="tint-grey"
+| class="tint-green" | 0xA40000
+| class="tint-blue" | 0xA400FF
+| class="tint-grey" | [[Wiimote/Extension Controllers|Extension Controller]] settings and data
+|- class="tint-grey"
+| class="tint-green" | 0xA60000
+| class="tint-blue" | 0xA600FF
+| class="tint-grey" | [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]] settings and data
+|- class="tint-grey"
+| class="tint-green" | 0xB00000 
+| class="tint-blue" | 0xB00033
+| class="tint-grey" | [[#IR Camera | IR Camera]] settings
+|}
+
+Most of these are also mirrored across the high bits of the individual peripheral. For example, the second byte of the address is ignored in the Extension controller address, which means any address of the form 0xA4xx00 will work (as will 0xA5xx00).
+
+= Input Features =
+The Wii Remote has two input features that are controlled directly by the Broadcom chip: a [[#Accelerometer | Three-Axis Accelerometer]] and 11 [[#Buttons | Buttons]]. Additionally, it has an [[#IR Camera | IR Camera]] with an object tracking processor, and an expansion port that allows for external input features such as those contained in the Nunchuk and the Classic Controller (see [[#Extension Controllers | Extension Controllers]]).
+
+== Buttons ==
+The Wii Remote has 11 buttons on its front face, and one trigger-style button on the back. Of these, the Power button is special and is treated differently by the Wii Remote. All the other buttons are independantly accessible through a two-byte bitmask which is transmitted first in most Input Reports. A button will report a 1-bit if pressed, or a 0-bit otherwise. By default, these are sent only when the state of any button changes, in [[#0x30: Core Buttons | Data Reporting Mode 0x30]]. However, the Wii Remote may be configured to report the state of the buttons continuously; see [[#Data Reporting | Data Reporting]].
+
+=== Core Buttons ===
+The Wii Remote has 11 buttons that are used as regular input devices: A, B (trigger), a 4-directional D-Pad, +, -, Home, 1, and 2. These are reported as bits in a two-byte bitmask. These are the assignments, in big-endian order:
+{| class="datagrid" style="border: 1px solid #bbb;"
+|- class="tint-grey"
+| '''Bit'''
+| '''Mask'''
+| class="tint-green" | '''First Byte'''
+| class="tint-blue" | '''Second Byte'''
+|- class="tint-grey-light"
+| 0
+| 0x01
+| class="tint-green" | D-Pad Left
+| class="tint-blue" | Two
+|- class="tint-grey-light"
+| 1
+| 0x02
+| class="tint-green" | D-Pad Right
+| class="tint-blue" | One
+|- class="tint-grey-light"
+| 2
+| 0x04
+| class="tint-green" | D-Pad Down
+| class="tint-blue" | B
+|- class="tint-grey-light"
+| 3
+| 0x08
+| class="tint-green" | D-Pad Up
+| class="tint-blue" | A
+|- class="tint-grey-light"
+| 4
+| 0x10
+| class="tint-green" | Plus
+| class="tint-blue" | Minus
+|- class="tint-grey-light"
+| 5
+| 0x20
+| class="tint-green txt-faint" | Other uses
+| class="tint-blue txt-faint" | Other uses
+|- class="tint-grey-light"
+| 6
+| 0x40
+| class="tint-green txt-faint" | Other uses
+| class="tint-blue txt-faint" | Other uses
+|- class="tint-grey-light"
+| 7
+| 0x80
+| class="tint-green txt-faint" | Unknown
+| class="tint-blue" | Home
+|}
+
+=== Power Button ===
+When the Wii Remote is turned off, pressing the Power button will attempt to wake up the Wii that is synchronized to it. The Wii's Bluetooth module is connected to the GPIO pins, just like the front panel power button, and will send poweron/poweroff events through STM for exactly one second, regardless of how long the button is held down for. When the Wii Remote is turned on and connected to a host, pressing and holding the Power button for a few seconds will turn the Wii Remote off and request disconnection from the host. The disconnection reason included with the Baseband (ACL) disconnection request will be REMOTE DEVICE TERMINATED CONNECTION DUE TO POWER OFF (0x15). Another possible value is REMOTE DEVICE TERMINATED CONNECTION DUE TO LOW RESOURCES (0x14), which indicates that the Wii Remote performed a controlled shutdown due to a low battery condition.
+
+=== Sync Button ===
+The Sync button is hidden under the battery cover. When the Sync button is pressed, the Wii Remote will disconnect from whatever it is currently connected to, make itself discoverable, and accept pairing requests for exactly 20 seconds (regardless of how long the button is held down for). The disconnection reason included with the baseband (ACL) disconnection request will be REMOTE USER TERMINATED CONNECTION (0x13). For more information on syncing, please see the [[#Bluetooth Pairing]] section.
+
+=== Button Hardware ===
+
+The physical hardware of the buttons varies: there are membrane switches and microswitch click buttons. There has been some success soldering wires to the membrane switch contacts and actuating the switch through an external switch. The following table describes the physical hardware for each input.
+
+{| class="wikitable"
+|-
+! Function
+! Switch type
+! Circuit board surface
+|-
+| A
+| [http://en.wikipedia.org/wiki/Membrane_switch membrane]
+| top, SW9
+|-
+| B
+| membrane
+| bottom, SW8
+|-
+| -
+| [http://en.wikipedia.org/wiki/Microswitch microswitch]
+| top, SW10
+|-
+| Home
+| microswitch
+| top, SW11
+|-
+| +
+| microswitch
+| top, SW5
+|-
+| 1
+| membrane
+| top, SW7
+|-
+| 2
+| membrane
+| top, SW6
+|-
+| Up
+| membrane
+| top, SW4
+|-
+| Down
+| membrane
+| top, SW3
+|-
+| Left
+| membrane
+| top, SW1
+|-
+| Right
+| membrane
+| top, SW2
+|-
+| Sync
+| 
+| bottom, SW12
+|-
+| Power
+| 
+| top, SW13
+|}
+
+== Accelerometer ==
+[[File:Wii-Remote-Accel.jpg|right|thumb|200px|ADXL330 in a Wii remote]][[File:Wiimote_axis2.png|right|thumb|200px|Coordinate system used by Wii Remote]]
+The Wii Remote includes a three-axis linear accelerometer located on the top suface of the circuit board, slightly left of the large A button.  The integrated circuit is the [http://www.seekic.com/icdata/%20ADXL330.html ADXL330] ([http://www.analog.com/UploadedFiles/Data_Sheets/ADXL330.pdf data sheet]), manufactured by Analog Devices.  This device is physically rated to measure accelerations over a range of at least +/- 3g with 10% sensitivity.
+
+Since the accelerometer actually measures the force exerted by a set of small proof masses inside of it with respect to its enclosure, the accelerometer measures linear acceleration in a free fall frame of reference. If the Wii Remote is in free fall, it will report zero acceleration. At rest, it will report an upward acceleration (+Z, when horizontal) equal to the acceleration due to gravity, g (approximately 9.8 m/s²) but in the opposite direction. This fact can be used to derive tilt from the acceleration outputs when the Wii Remote is reasonably still.
+
+=== Normal Accelerometer Reporting ===
+In all [[#Data Reporting | Data Reporting Modes]] which include Accelerometer data except for [[#0x3e / 0x3f: Interleaved Core Buttons and Accelerometer with 36 IR bytes | mode 0x3e/0x3f]], the accelerometer data is reported as three consecutive bytes:
+
+ (a1) RR BB BB XX YY ZZ [...]
+
+XX, YY, and ZZ are unsigned bytes representing the acceleration in each of the three axis, where zero acceleration is approximately 0x80. The coordinate system is shown in the diagram above (note that this is different from the coordinate system used by GlovePIE). Additionally, the BB BB [[#Buttons | Buttons]] bytes also include the LSBs of the acceleration values in the unused bits, according to the following table:
+
+{| class="datagrid text-center"
+|- class="tint-grey"
+| class="grid-corner" colspan="2" | &nbsp;
+| class="text-center" colspan="8"| '''Bit'''
+|- class="tint-green-dark"
+| class="tint-grey" | '''Byte'''
+| style="width: 2em;" | '''7'''
+| style="width: 2em;" | '''6'''
+| style="width: 2em;" | '''5'''
+| style="width: 2em;" | '''4'''
+| style="width: 2em;" | '''3'''
+| style="width: 2em;" | '''2'''
+| style="width: 2em;" | '''1'''
+| style="width: 2em;" | '''0'''
+|- class="tint-green"
+| class="tint-grey-light" | 0
+| class="tint-grey" | &nbsp;
+| colspan="2" | '''X'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+| class="tint-grey" colspan="5" | &nbsp;
+|- class="tint-green"
+| class="tint-grey-light" | 1
+| class="tint-grey" | &nbsp;
+| '''Z'''<span class="txt-dim">&lt;<span class="txt-bits">1</span>&gt;</span>
+| '''Y'''<span class="txt-dim">&lt;<span class="txt-bits">1</span>&gt;</span>
+| class="tint-grey" colspan="5" | &nbsp;
+|}
+
+Note that X has 10 bits of precision, while Y and Z only have 9. For consistency, they are assumed all to have a 10-bit range and the LSB is always set to zero for Y and Z.
+
+=== Interleaved Accelerometer Reporting ===
+In [[#0x3e / 0x3f: Interleaved Core Buttons and Accelerometer with 36 IR bytes | Data Reporting Mode 0x3e/0x3f]], the accelerometer data is spread over two reports:
+
+ (a1) 3e BB BB XX [...]
+ (a1) 3f BB BB YY [...]
+
+In this mode, the LSBs are not available. Instead, X and Y acceleration is reported as a single byte, and the Z value is encoded in the unused bits of the BB BB [[#Buttons | Buttons]] data as follows:
+
+{| class="datagrid text-center"
+|- class="tint-grey"
+| class="grid-corner" colspan="2" | &nbsp;
+| class="text-center" colspan="8"| '''Bit'''
+|- class="tint-green-dark"
+| class="tint-grey" | '''Report ID'''
+| class="tint-grey" | '''Byte'''
+| style="width: 2em;" | '''7'''
+| style="width: 2em;" | '''6'''
+| style="width: 2em;" | '''5'''
+| style="width: 2em;" | '''4'''
+| style="width: 2em;" | '''3'''
+| style="width: 2em;" | '''2'''
+| style="width: 2em;" | '''1'''
+| style="width: 2em;" | '''0'''
+|- class="tint-green"
+| class="tint-grey-light" | 0x3e
+| class="tint-grey-light" | 0
+| class="tint-grey" | &nbsp;
+| colspan="2" | '''Z'''<span class="txt-dim">&lt;<span class="txt-bits">5:4</span>&gt;</span>
+| class="tint-grey" colspan="5" | &nbsp;
+|- class="tint-green"
+| class="tint-grey-light" | 0x3e
+| class="tint-grey-light" | 1
+| class="tint-grey" | &nbsp;
+| colspan="2" | '''Z'''<span class="txt-dim">&lt;<span class="txt-bits">7:6</span>&gt;</span>
+| class="tint-grey" colspan="5" | &nbsp;
+|- class="tint-green"
+| class="tint-grey-light" | 0x3f
+| class="tint-grey-light" | 0
+| class="tint-grey" | &nbsp;
+| colspan="2" | '''Z'''<span class="txt-dim">&lt;<span class="txt-bits">1:0</span>&gt;</span>
+| class="tint-grey" colspan="5" | &nbsp;
+|- class="tint-green"
+| class="tint-grey-light" | 0x3f
+| class="tint-grey-light" | 1
+| class="tint-grey" | &nbsp;
+| colspan="2" | '''Z'''<span class="txt-dim">&lt;<span class="txt-bits">3:2</span>&gt;</span>
+| class="tint-grey" colspan="5" | &nbsp;
+|}
+
+== IR Camera ==
+[[File:Wii-Remote-Camera.jpg|200px|thumb|right|Wii remote camera]] The Wii Remote includes a 128x96 monochrome camera with built-in image processing. The camera looks through an infrared pass filter in the remote's plastic casing. The camera's built-in image processing is capable of tracking up to 4 moving objects, and these data are the only data available to the host. Raw pixel data is not available to the host, so the camera cannot be used to take a conventional picture. The built-in processor uses 8x subpixel analysis to provide 1024x768 resolution for the tracked points. The Sensor Bar that comes with the Wii includes two IR LED clusters at each end, which are tracked by the Wii Remote to provide pointing information. The distance between the centers of the LED clusters is 20 cm (as measured on one unit).
+
+The IR Camera is enabled by setting bit 2 on output reports 0x13 and 0x1a:
+ (a2) 13 04
+ (a2) 1a 04
+
+The first enables a 24MHz pixel clock on pin 7 of the camera.  The second pulls pin 4 low - probably an active-low enable.
+
+=== Mechanical Characteristics ===
+
+The camera component is mounted on the bottom surface of the circuit board.  The camera module itself is mounted in a socket perpendicular to the circuit board; to remove just the camera module, no desoldering is required.  The process is as follows:
+
+First, orient the camera so that you are looking into the lens with the PCB horizontal and below the lens..  There are four metal clips, two on each of the
+vertical sides of the socket.  Use something tiny to slide between each metal clip and the camera module: maybe wire wrap wire?  Then look at the back of the camera module, opposite the lens.  There is a small rectangular hole in the middle of each vertical side of the socket.  Use a pin or something to pry/press the camera module out.
+
+Once the camera module is free of its socket, it may be further disassembled by gently prising up the tiny PCB with gold contacts; this is gently glued to the module's structure, but will come loose without damage.  At this point you have three pieces: the camera socket, still attached to the Wiimote PCB, the camera module housing, complete with lens and dichroic filter (of unknown optical properties), and a tiny PCB with the camera chip and eight gold contacts on the bottom.
+
+=== Optical Characteristics ===
+
+The IR camera has an effective field of view is about 33 degrees horizontally and 23 degrees vertically (as measured on one unit). With the IR-pass filter intact, 940nm sources are detected with approximately twice the intensity of equivalent 850nm sources, but are not resolved as well at close distances. If the filter is removed, it can track any bright object.  However, the IR filter referred to here is not only the dark plastic window of the wiimote but also a teensy slab of dichroic-coated glass inside the camera module.  One may operate the wiimote having installed neither, one or the other, or both filters.
+
+=== Initialization ===
+
+{{BoxCenter|'''Reminder'''<br />Remember to set bit 2 (0x04) on the first byte of the Output Reports to write to registers!}}
+
+The following procedure should be followed to turn on the IR Camera:
+
+#Enable IR Camera (Send 0x04 to Output Report 0x13)
+#Enable IR Camera 2 (Send 0x04 to Output Report 0x1a)
+#Write 0x08 to register 0xb00030
+#Write Sensitivity Block 1 to registers at 0xb00000
+#Write Sensitivity Block 2 to registers at 0xb0001a
+#Write Mode Number to register 0xb00033
+#Write 0x08 to register 0xb00030 (again)
+
+After these steps, the Wii Remote will be in one of 3 states: IR camera on but not taking data, IR camera on and taking data and half sensitivity, IR camera on and taking data at full sensitivity.  Which state you end up in appears to be pretty much random.  Repeat the steps until you're in the desired state. To avoid the random state put a delay of at least 50ms between every single byte transmission.
+
+The Wii preforms these steps slightly different, differences in bold:
+#Enable IR Pixel Clock (send '''0x06''' to Output Report 0x13)
+#Enable IR Logic (send '''0x06''' to Output Report 0x1A)
+#Write '''0x01''' to register 0xb00030
+#Write Sensitivity Block 1 to registers at 0xb00000
+#Write Sensitivity Block 2 to registers at 0xb0001a
+#Write Mode Number to register 0xb00033
+#Write 0x08 to register 0xb00030 (again)
+
+Adding bit 0x02 to reports 0x13 and 0x1a is a request for acknowledgement (if set, wiimote will respond with report 0x22).
+
+=== Sensitivity Settings ===
+Sensitivity is controlled by two configuration blocks, 9 bytes and 2 bytes long. The following settings are known to work:
+
+{| class="datagrid"
+|- class="text-center"
+| class="tint-green" | '''Block 1'''
+| class="tint-blue" | '''Block 2'''
+| class="tint-grey" | '''Notes'''
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 00 00 00 00 00 00 90 00 C0
+| class="tint-blue-light" style="font-family: monospace;" | 40 00
+| class="tint-grey-light" style="text-align: left;" | Suggested by [[User:Marcan | Marcan]]
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 00 00 00 00 00 00 FF 00 0C
+| class="tint-blue-light" style="font-family: monospace;" | 00 00
+| class="tint-grey-light" style="text-align: left;" | Suggested by Kestrel (max sensitivity)
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 00 00 00 00 00 00 90 00 41
+| class="tint-blue-light" style="font-family: monospace;" | 40 00
+| class="tint-grey-light" style="text-align: left;" | Suggested by inio (high sensitivity)
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 02 00 00 71 01 00 64 00 fe 
+| class="tint-blue-light" style="font-family: monospace;" | fd 05
+| class="tint-grey-light" style="text-align: left;" | Wii level 1
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 02 00 00 71 01 00 96 00 b4
+| class="tint-blue-light" style="font-family: monospace;" | b3 04
+| class="tint-grey-light" style="text-align: left;" | Wii level 2
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 02 00 00 71 01 00 aa 00 64
+| class="tint-blue-light" style="font-family: monospace;" | 63 03
+| class="tint-grey-light" style="text-align: left;" | Wii level 3 (Suggested by Cliff)
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 02 00 00 71 01 00 c8 00 36
+| class="tint-blue-light" style="font-family: monospace;" | 35 03
+| class="tint-grey-light" style="text-align: left;" | Wii level 4
+|- class="text-center"
+| class="tint-green-light" style="font-family: monospace;" | 07 00 00 71 01 00 72 00 20
+| class="tint-blue-light" style="font-family: monospace;" | 1f 03
+| class="tint-grey-light" style="text-align: left;" | Wii level 5
+|}
+
+The last byte of Block 1 determines the intensity sensitivity, with increasing values reducing the sensitivity. Both bytes of Block 2 must be zero for the full sensitivity range to be available. Setting the sensitivity as high as possible, without unwanted light being tracked, is recommended to achieve the highest subpixel resolution. As the sensitivity is reduced, the subpixel resolution also reduces, approaching the true sensor resolution of 128x96.
+
+=== Data Formats ===
+The IR Camera can return different sets of data describing the objects it is tracking. When the IR camera identifies an object, it assigns it to the first available object slot. If an object moves out of view, its slot is marked as empty (returns 0xFF data), but other objects retain their slots. For example, if the camera is tracking two objects and the first moves out of view, the data returned will be [empty, second object, empty, empty]. With more than four objects visible, the camera is prone to rapidly switching between some of them. This could allow perception of more than four objects, at a reduced response speed and reliability.
+
+{| class="datagrid"
+|- class="tint-blue text-center"
+| class="text-center" | '''Mode'''
+| class="text-center tint-green" | '''Mode Number'''
+|- class="tint-blue-light text-center"
+| class="text-center" | [[#Basic Mode | Basic]]
+| class="text-center tint-green-light" | 1
+|- class="tint-blue-light text-center"
+| class="text-center" | [[#Extended Mode | Extended]]
+| class="text-center tint-green-light" | 3
+|- class="tint-blue-light text-center"
+| class="text-center" | [[#Full Mode | Full]]
+| class="text-center tint-green-light" | 5
+|}
+
+Existing software expects the data format to exactly match the number of bytes available in the [[#Data Reporting | Reporting Mode]] selected. 
+Ultimately, the wiimote just reads this data from the camera hardware over the I2C bus at what the rest of this document would call "control register" 0xb00037, except for the second "interleaved" report (0x3f) which is read at 0xb00049 (18 bytes later).
+Choosing a mode with space for more bytes than necessary is not the typical scenario, but it can work at the hardware level.
+
+==== Basic Mode ====
+In Basic Mode, the IR Camera returns 10 bytes of data corresponding to the X and Y locations of each of the four dots. Each location is encoded in 10 bits and has a range of 0-1023 for the X dimension, and 0-767 for the Y dimension. Each pair of dots is packed into 5 bytes, and two of these are transmitted for a total of 4 dots and 10 bytes.
+
+This is the data format for a pair of objects:
+{| class="datagrid text-center"
+|- class="tint-grey"
+| class="grid-corner" | &nbsp;
+| class="text-center" colspan="8"| '''Bit'''
+|- class="tint-green-dark"
+| class="tint-grey" | '''Byte'''
+| style="width: 2em;" | '''7'''
+| style="width: 2em;" | '''6'''
+| style="width: 2em;" | '''5'''
+| style="width: 2em;" | '''4'''
+| style="width: 2em;" | '''3'''
+| style="width: 2em;" | '''2'''
+| style="width: 2em;" | '''1'''
+| style="width: 2em;" | '''0'''
+|- class="tint-green"
+| class="tint-grey-light" | 0
+| colspan="8" | '''X1'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 1
+| colspan="8" | '''Y1'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 2
+| colspan="2" | '''Y1'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X1'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''Y2'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X2'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 3
+| colspan="8" | '''X2'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 4
+| colspan="8" | '''Y2'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|}
+
+==== Extended Mode ====
+In Extended Mode, the IR Camera returns the same data as it does in Basic Mode, plus a rough size value for each object. The data is returned as 12 bytes, three bytes per object. Size has a range of 0-15.
+
+This is the data format for each object:
+{| class="datagrid text-center"
+|- class="tint-grey"
+| class="grid-corner" | &nbsp;
+| class="text-center" colspan="8"| '''Bit'''
+|- class="tint-green-dark"
+| class="tint-grey" | '''Byte'''
+| style="width: 2em;" | '''7'''
+| style="width: 2em;" | '''6'''
+| style="width: 2em;" | '''5'''
+| style="width: 2em;" | '''4'''
+| style="width: 2em;" | '''3'''
+| style="width: 2em;" | '''2'''
+| style="width: 2em;" | '''1'''
+| style="width: 2em;" | '''0'''
+|- class="tint-green"
+| class="tint-grey-light" | 0
+| colspan="8" | '''X'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 1
+| colspan="8" | '''Y'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 2
+| colspan="2" | '''Y'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="4" | '''S'''<span class="txt-dim">&lt;<span class="txt-bits">3:0</span>&gt;</span>
+|}
+
+==== Full Mode ====
+In Full Mode, the IR Camera returns even more data, 9 bytes per object for a total of 36 bytes for all four. The data is split up between two input reports of 18 bytes each (see [[#0x3e / 0x3f: Interleaved Core Buttons and Accelerometer with 36 IR bytes | Data Reporting Mode 0x3e/0x3f]]). The first three bytes of each object are the same as the extended mode, and are followed by the bounding box of the pixels included in the blob along with a deeper intensity value.  The data format of each object is:
+
+{| class="datagrid text-center"
+|- class="tint-grey"
+| class="grid-corner" | &nbsp;
+| class="text-center" colspan="8"| '''Bit'''
+|- class="tint-green-dark"
+| class="tint-grey" | '''Byte'''
+| style="width: 2em;" | '''7'''
+| style="width: 2em;" | '''6'''
+| style="width: 2em;" | '''5'''
+| style="width: 2em;" | '''4'''
+| style="width: 2em;" | '''3'''
+| style="width: 2em;" | '''2'''
+| style="width: 2em;" | '''1'''
+| style="width: 2em;" | '''0'''
+|- class="tint-green"
+| class="tint-grey-light" | 0
+| colspan="8" | '''X'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 1
+| colspan="8" | '''Y'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 2
+| colspan="2" | '''Y'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="2" | '''X'''<span class="txt-dim">&lt;<span class="txt-bits">9:8</span>&gt;</span>
+| colspan="4" | '''S'''<span class="txt-dim">&lt;<span class="txt-bits">3:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 3
+| class="tint-grey" | 0
+| colspan="7" | '''X min'''<span class="txt-dim">&lt;<span class="txt-bits">6:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 4
+| class="tint-grey" | 0
+| colspan="7" | '''Y min'''<span class="txt-dim">&lt;<span class="txt-bits">6:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 5
+| class="tint-grey" | 0
+| colspan="7" | '''X max'''<span class="txt-dim">&lt;<span class="txt-bits">6:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 6
+| class="tint-grey" | 0
+| colspan="7" | '''Y max'''<span class="txt-dim">&lt;<span class="txt-bits">6:0</span>&gt;</span>
+|- class="tint-green"
+| class="tint-grey-light" | 7
+| class="tint-grey"  colspan="8" | 0
+|- class="tint-green"
+| class="tint-grey-light" | 8
+| colspan="8" | '''Intensity'''<span class="txt-dim">&lt;<span class="txt-bits">7:0</span>&gt;</span>
+|}
+
+= Feedback Features =
+The Wii Remote sports three feedback features: [[#Player LEDs | Player LEDs]], [[#Rumble | Rumble]], and the [[#Speaker | Speaker]].
+
+== Player LEDs ==
+[[File:Wii-Remote-LEDs.jpg|200px|thumb|right|Wii remote player LEDs]]There are four blue LEDs on the front face of the Wii Remote. During discovery and before initialization, these LEDs blink at a fixed rate. The number of blinking LEDs is proportional to the battery voltage, indicating battery charge (all four are lit for newly charged batteries, and only the first is lit if the batteries are low and should be replaced).
+
+During gameplay with the Wii, one LED is lit to indicate the player number assigned to the Wii Remote. However, the LEDs are independently controllable by the host, and can be set to display any pattern. They can also be modulated at a moderately high speed, enabling some brightness control at the cost of a lot of Bluetooth bandwidth. Sigma-delta modulation works reasonably well for this.
+
+The LEDs can be controlled by sending a report with ID 0x11:
+
+ (a2) 11 LL
+
+The high nybble of LL controls the four LEDs. Bit 4 of LL controls the first LED, and bit 7 controls the last:
+
+{| style="border-collapse: collapse; padding: 0.2em 0.2em 0.2em 0.2em;"
+|- class="tint-grey text-center"
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''Bit'''
+| style="border: 1px solid #ccc; padding: 0.2em;" | '''Mask'''
+| style="border: 1px solid #ccc; padding: 0.2em; background-color: #ddf;" | '''LEDs'''
+|- class="tint-grey-light text-center"
+| style="border: 1px solid #ccc; padding: 0.2em;" | 4
+| style="border: 1px solid #ccc; padding: 0.2em;" | 0x10
+| style="border: 1px solid #ccc; padding: 0.2em;" |
+{| class="text-center" style="border-collapse: collapse; background-color: #fff; border: 1px solid #999; line-height: 0.5; margin-top: +1px; margin-left: +1px;"
+|- style="color: #999;"
+| style="width: 1.6em; padding-bottom: 0.2em;" | ·<br /><span style="color: #37f">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ··<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ···<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ····<br /><span style="color: #444">■</span>
+|}
+|- class="tint-grey-light text-center"
+| style="border: 1px solid #ccc; padding: 0.2em;" | 5
+| style="border: 1px solid #ccc; padding: 0.2em;" | 0x20
+| style="border: 1px solid #ccc; padding: 0.2em;" |
+{| class="text-center" style="border-collapse: collapse; background-color: #fff; border: 1px solid #999; line-height: 0.5; margin-top: +1px; margin-left: +1px;"
+|- style="color: #999;"
+| style="width: 1.6em; padding-bottom: 0.2em;" | ·<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ··<br /><span style="color: #37f">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ···<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ····<br /><span style="color: #444">■</span>
+|}
+|- class="tint-grey-light text-center"
+| style="border: 1px solid #ccc; padding: 0.2em;" | 6
+| style="border: 1px solid #ccc; padding: 0.2em;" | 0x40
+| style="border: 1px solid #ccc; padding: 0.2em;" |
+{| class="text-center" style="border-collapse: collapse; background-color: #fff; border: 1px solid #999; line-height: 0.5; margin-top: +1px; margin-left: +1px;"
+|- style="color: #999;"
+| style="width: 1.6em; padding-bottom: 0.2em;" | ·<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ··<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ···<br /><span style="color: #37f">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ····<br /><span style="color: #444">■</span>
+|}
+|- class="tint-grey-light text-center"
+| style="border: 1px solid #ccc; padding: 0.2em;" | 7
+| style="border: 1px solid #ccc; padding: 0.2em;" | 0x80
+| style="border: 1px solid #ccc; padding: 0.2em;" |
+{| class="text-center" style="border-collapse: collapse; background-color: #fff; border: 1px solid #999; line-height: 0.5; margin-top: +1px; margin-left: +1px;"
+|- style="color: #999;"
+| style="width: 1.6em; padding-bottom: 0.2em;" | ·<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ··<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ···<br /><span style="color: #444">■</span>
+| style="width: 1.6em; padding-bottom: 0.2em;" | ····<br /><span style="color: #37f">■</span>
+|}
+|}
+
+Turning off all LEDs for an extended period of time is discouraged, as it might lead the user to believe the Wii Remote is turned off and disconnected, when in fact it is active.
+
+The LEDs are surface mount parts, driven at 2.66 VDC.
+
+== Rumble ==
+[[File:Wii_Remote_Rumble.jpg|200px|thumb|right|Wii remote rumble motor]]The Wii Remote includes a rumble feature, which is implemented as a small motor attached to an off-center weight. It will cause the controller to vibrate when activated.
+
+The rumble motor is primarilly controlled via the report with ID 0x10:
+
+ (a2) 10 RR
+
+Setting RR to 1 enables rumble, and setting it to 0 disables rumble.  However, note that the rumble motor can be turned on or off through any of the Output Reports, not just 0x10. Setting the LSB (bit 0) of the first byte of any output report will activate the rumble motor, and unsetting it will deactivate it. For example, the following report will turn the rumble motor on:
+
+ (a2) 11 01
+
+However, this will also have the side-effect of turning off all LEDs. The rumble bit needs to be set properly with every single report sent, to avoid inadvertently turning the rumble motor off.
+
+Different photos of the rumble motor hardware show different markings. One example is ''SEM 8728DA''. The Wii Remote drives it at 3.3 VDC and it draws 35 mA. It would be reasonable to think that the rumble motor could be removed and the motor replaced with another device with equal voltage and equal or less current draw.
+
+== Speaker ==
+
+The Wii Remote has a small low-quality 21mm speaker, used for short sound effects during gameplay. The sound is streamed directly from the host, and the speaker has some adjustable parameters.
+
+The speaker is controlled by using three output reports, together with a section of the register address space of the Wii Remote.
+
+Report 0x14 is used to enable or disable the speaker. Setting bit 2 will enable the speaker, and clearing it will disable it. For example, to enable the speaker, send:
+ (a2) 14 04
+
+Report 0x19 is used to mute or unmute the speaker, and works identically to report 0x14. 0x04 will mute the speaker, and 0x00 will unmute it.
+
+Report 0x18 is used to send speaker data. 1-20 bytes may be sent at once:
+ (a2) 18 LL DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD DD
+
+LL specifies the data length, shifted left by three bits. The DD bytes are the speaker data. To fullfill the report length requirements, the data must be padded if it is less than 20 bytes long. Sound data must be sent at the proper rate.
+
+=== Initialization Sequence ===
+
+{{BoxCenter|'''Reminder'''<br />Remember to set bit 2 (0x04) on the first byte of the Output Reports to write to registers!}}
+
+The following sequence will initialize the speaker:
+
+#Enable speaker (Send 0x04 to Output Report 0x14)
+#Mute speaker (Send 0x04 to Output Report 0x19)
+#Write 0x01 to register 0xa20009
+#Write 0x08 to register 0xa20001
+#Write [[#Speaker Configuration | 7-byte configuration]] to registers 0xa20001-0xa20008
+#Write 0x01 to register 0xa20008
+#Unmute speaker (Send 0x00 to Output Report 0x19)
+
+=== Speaker Configuration ===
+
+7 bytes control the speaker settings, including volume. The full purpose of these bytes is not known, but the following values seem to produce some sound:
+
+ 00 FF RR RR VV 00 00
+
+RR RR specify the sample rate (little-endian format), using the following formulae:
+
+sample_rate = 12000000 / rate_value
+
+The standard value is 0x7d0, for 6000Hz 4-bit PCM
+
+FF configures the data format. Setting it to 0x40 configures the speaker to use signed 8-bit PCM, while setting it to 0x00 configures it to use 4-bit Yamaha ADPCM. VV specifies the volume, which has a range of 0x00-0xFF for 8-bit mode, and 0x00-0x40 for 4-bit mode.
+
+This configuration can be used to play 4-bit ADPCM sound at 6000Hz:
+ 00 00 D0 07 40 00 00
+
+This configuration can be used to play 8-bit PCM sound at 1500Hz sample rate:
+ 00 40 40 1f 40 00 00
+
+It looks like the best compromise between sample rate and slow bluetooth chipsets / drivers is playing 8-bit PCM at 2000Hz, so a new 20-byte chunk of audio data is sent every 10 milliseconds.
+ 00 40 70 17 60 00 00
+
+=== Sound Data Format ===
+
+The Wii Remote can use multiple sound formats at multiple sampling rates. PC drivers currently seem unable to keep up with the higher rates.
+
+The 4-bit ADPCM is Yamaha ADPCM (for example, as implemented in ffmpeg).
+
+8-bit signed PCM mode works, but when in 8-bit mode the sampling frequency must be made so low that the audio quality is pretty bad.
+
+=== Improving playback quality ===
+
+ADPCM playback at 6000 Hz requires sending 150 packets per second, given that each packet contains 40 samples (a packed carries 20 bytes, each of which contains two 4-bit samples), but older wiimotes (RVL-CNT-01) operate at a frequency of 100 Hz, and are therefore unable to process sound packets at the necessary speed. So, in order to play audio at this frequency, it's necessary to enable "sniff" mode on the bluetooth connection, which has the effect of doubling the report rate and setting it at 200Hz: original Wii software does this as soon as the connection is established, by issuing these HCI commands (all values are in little endian):
+
+{| class="wikitable" 
+|-
+| 0d 08 04 CC CC FF FF || HCI_Write_Link_Policy_Settings
+|-
+| 03 08 0a CC CC MM MM mm mm AA AA TT TT || HCI_Sniff_Mode
+|}
+
+Where CC is the ACL connection handle and FF are the flags, set to "05 00", where 05 is Sniff (0x04) + role switch (0x01); the MM and mm are the sniff max and min intervals, which are both set to "08 00" and are measured in 0.625 msec (so 8 is 5 milliseconds); AA is the "sniff attempts" value, which is fixed to "01 00" (1), and TT is the sniff timeout, which is "00 00" (0). As a side effect, these operations increase the wiimote report speed, and therefore the connection procedure is also faster ([https://bugs.dolphin-emu.org/issues/5977#note-26 source]).
+
+It's also recommended to avoid playing back sounds when the host controller is in scan mode, because that causes it to be less responsive.
+
+= Extension Controllers =
+''[[Wiimote/Extension Controllers]]''
+
+= Notes =
+
+== See Also ==
+* [[Wiimote/Firmware|Disassembled Firmware]] shows raw firmware dumps from several wiimotes.
+* [[Wiimote/Extension Controllers|Extension Controllers]] explains the protocol used by the wiimote extensions.
+* [[Wiimote/Motion analysis|Motion analysis]] gives hints how to implement accelerometer parsers.
+* [[Wiimote/Pointing|Pointing]] shows how to create a pointing device with IR data.
+* [[Wiimote/Library|Library]] lists several wiimote library implementations.
+* [[Wiimote/Mii Data|Mii Data]] shows raw wiimote data dumps.
+
+== Acknowledgements ==
+''Some of the information here is based on the documentation at Wiili''
+
+[[Category:Peripherals]]

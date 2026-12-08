@@ -1,0 +1,80 @@
+--- a/src/tinywiimote/hci/hci_events.cpp
++++ b/src/tinywiimote/hci/hci_events.cpp
+@@ -280,8 +280,10 @@
+             continue;
+         }
+ 
+-        // Filter for Wiimote class-of-device: [04 25 00]
+-        if (data[kPos + 9] == 0x04 && data[kPos + 10] == 0x25 && data[kPos + 11] == 0x00) {
++        LOG_INFO("HCI: found device class %02x %02x %02x\n", data[kPos + 9], data[kPos + 10], data[kPos + 11]);
++        // Filter for Wiimote class-of-device: [04 25 00] original, [08 05 00] RVL-CNT-01-TR (patched)
++        if ((data[kPos + 9] == 0x04 && data[kPos + 10] == 0x25 && data[kPos + 11] == 0x00) ||
++            (data[kPos + 9] == 0x08 && data[kPos + 10] == 0x05 && data[kPos + 11] == 0x00)) {
+             LOG_INFO("HCI: Wiimote detected! Requesting remote name...\n");
+             HciRemoteNameRequestParams remoteNameParams = {
+                 scanned.bdAddr,
+@@ -300,14 +302,14 @@
+ 
+     char *name = (char *)(data + 7);
+ 
+-    LOG_DEBUG("HCI: Remote name: %s\n", name);
++    LOG_INFO("HCI: Remote name: %s\n", name);
+ 
+     const int kIdx = findScannedDevice(ctx, bdAddr);
+     if (kIdx < 0) {
+         return;
+     }
+ 
+-    if (strcmp("Nintendo RVL-CNT-01", name) == 0) {
++    if (strncmp("Nintendo RVL-CNT-01", name, 19) == 0) {  // patched: also accept -TR
+         LOG_INFO("HCI: Nintendo Wiimote confirmed! Initiating connection...\n");
+         const uint16_t kCancelLen = makeCmdInquiryCancel(gHciTxBuffer);
+         hciSend(ctx, kCancelLen);
+@@ -398,7 +400,7 @@
+             break;
+ 
+         default:
+-            LOG_DEBUG("HCI: Unhandled event 0x%02x (%s)\n", packet.eventCode,
++            LOG_INFO("HCI: Unhandled event 0x%02x (%s)\n", packet.eventCode,
+                       hciEventCodeToString(packet.eventCode));
+             break;
+     }
+--- a/src/TinyWiimote.cpp
++++ b/src/TinyWiimote.cpp
+@@ -47,6 +47,11 @@
+ };
+ 
+ static TinyWiimoteRuntime gRuntime;
++static bool gExtensionAutoInit = true;  // patched: see tinyWiimoteSetExtensionAutoInit()
++
++void tinyWiimoteSetExtensionAutoInit(bool enabled) {
++    gExtensionAutoInit = enabled;
++}
+ 
+ struct L2capFrameHeader {
+     uint16_t connectionHandle;
+@@ -132,7 +137,11 @@
+                     gRuntime.wiimoteProtocol.setReportingMode(kCh, reportingModeCommand);
+                 }
+             }
+-            gRuntime.wiimoteExtensions.handleReport(kCh, data, len);
++            // patched: the built-in Nunchuk handshake writes 0x55 to 0xA400F0, which switches
++            // MotionPlus off again. A sketch that drives MotionPlus itself turns it off.
++            if (gExtensionAutoInit) {
++                gRuntime.wiimoteExtensions.handleReport(kCh, data, len);
++            }
+             uint8_t idx = 0;  // Only one wiimote supported currently.
+             gRuntime.wiimoteReports.put(idx, data, (uint8_t)len);
+             break;
+--- a/src/TinyWiimote.h
++++ b/src/TinyWiimote.h
+@@ -47,6 +47,9 @@
+ bool tinyWiimoteSetLeds(uint8_t ledMask);
+ bool tinyWiimoteSetReportingMode(uint8_t mode, bool continuous);
+ bool tinyWiimoteRequestStatus();
++// patched: false = the library no longer runs its Nunchuk handshake on status reports,
++// so the sketch can activate MotionPlus itself (and must set the reporting mode itself).
++void tinyWiimoteSetExtensionAutoInit(bool enabled);
+ bool tinyWiimoteWriteMemory(uint8_t addressSpace,
+                             uint32_t offset,
+                             const uint8_t *data,

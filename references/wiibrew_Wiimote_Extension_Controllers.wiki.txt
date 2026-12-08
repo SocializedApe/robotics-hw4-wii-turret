@@ -1,0 +1,164 @@
+[[File:Wii_Connector.jpg|200px|thumb|right|Pins on the Wii expansion controller cable]]The Wii Remote includes a 6-pin expansion port that allows external peripherals to be connected to it. Communications are bidirectional synchronous serial I2C, and the devices provide a virtual register block of length 0x100 that is mapped at 0xa40000 in the Wii Remote's address space (the 7-bit I2C address is 0x52). '''Communications are encrypted''', as detailed below. Nintendo released two extensions, the [[Wiimote/Extension Controllers/Nunchuck|Nunchuk]] and the [[Wiimote/Extension Controllers/Classic Controller|Classic Controller]]. In addition, Guitar Hero guitars and drums also act as extension controllers. The [[Wii Balance Board|balance board]] acts like a dummy Wiimote with its own type of built-in extension controller. There are also many third party versions of classic controllers and nunchuks.
+
+The Wii Motion Plus is a small expansion which itself has an expansion port, allowing people to plug the Nunchuk into the Wii Motion Plus and the Wii Motion Plus into the Wii Remote.
+
+The peripheral Protocol is 400kHz "fast" I2C, with slave address 0x52. It is easy to make homebrew peripherals; see the [http://www.kako.com/neta/2007-003/2007-003.html Tenkey numberpad project](Japanese), [http://www.kako.com/neta/2007-004/2007-004.html gyro project] (Japanese), the [http://www.twiidler.org Twiidler project], [http://code.google.com/p/circle-of-current/wiki/WiiDrumController the DIY Wii drum controller], the [http://www.openchord.org OpenChord Guitar], or the [http://youtube.com/watch?v=eBN5kq_VuiU DIY Wii guitar proof of concept demo video].
+
+== Registers / Initialization ==
+
+{{BoxCenter|'''Reminder'''<br />Remember to set bit 2 (0x04) on the first byte of the Output Reports to write to registers!}}
+
+Wii Motion Plus is mapped at register 0xa60000.
+
+Other extension Controllers are mapped at register address 0xa40000. The data is 0x100 bytes long, and it is mirrored across the entire 16-bit address space up to 0xa4FFFF. These registers are readable and writable. Communications are optionally encrypted, and explicit initialization is required to disable encryption (see below).
+
+In encrypted mode, bytes can be decrypted using the following transformation:
+
+ decrypted_byte = (encrypted_byte XOR table1[address%8]) + table2[address%8]
+
+Where table1 and table2 are 8-byte tables calculated based on the 16-byte key sent by the host, and address is the address of the byte being read (only the bottom 3 bits matter). If the host key is 16 zero bytes, table1[x] and table2[x] are all 0x97. The value 0x17 was used previously, which is equivalent. Proof of why any two pairs of table entries a,b and x,y are equivalent if (a^b^x^y)&0x80 == 0 is left as an exercise to the reader.
+
+The calculations should be performed '''mod 256''', that is, truncated to 8 bits (in languages such as C and Python, use <span style="font-family: monospace;">&0xFF</span> or work directly with 8-bit datatypes).
+
+If the Wii Remote is initialized using the new method listed below, then the encryption of the extension bytes is disabled and they need not be decrypted using the transform listed above.
+
+The Wii Remote will stream data bytes from the Extension Controller starting at offset 0x08, and continuing for however many bytes the current [[Wiimote#Data_Reporting| Data Reporting Mode]] requires. Data streamed through the Input Reports must also be decrypted using the above transformation if encryption is enabled.
+
+== Identification ==
+Once initialized, the last '''six''' bytes of the register block identify the connected Extension Controller. A six-byte read of register 0xa400fa will return these bytes. The Extension Controller must have been initialized prior to this. There are two ways of initializing the extension.
+
+=== The Old Way ===
+The old way to initialize the extension was by writing the single encryption byte 0x00 to 0x(4)A40040, but that only works on Nintendo's own brand extensions and the GH3 Guitar, and will fail on 3rd party wireless nunchuks and GHWT extensions. If it fails, the 6 bytes will be FFFF FFFF FFFF. With this method you must decrypt the extension bytes to read them.
+
+=== The New Way ===
+The new way to initialize the extension is by writing 0x55 to 0x(4)A400F0, then writing 0x00 to 0x(4)A400FB. It works on all extensions, and makes the extension type bytes '''unencrypted'''. This means that you no longer have to decrypt the extension bytes using the [[#Registers / Initialization | transform]] listed above. 
+
+
+{| class="datagrid"
+|- class="text-center"
+| style="background-color: #fdd;" | '''Encrypted'''
+| style="background-color: #dfd;" | '''Decrypted'''
+| style="background-color: #ddf;" | '''Meaning'''
+|-
+| class="text-center tint-green-light" | 0000 0000 0000*
+| class="text-center tint-green-light" | 0x2E2E
+| class="tint-blue-light" | BladeFX adapter that has been initialised old way, unplugged then replugged
+|-
+| class="text-center tint-green-light" | FFFF FFFF FFFF*
+| class="text-center tint-green-light" | 0xFFFF
+| class="tint-blue-light" | GHWT Guitar or Drums or synced BladeFX or other wireless nunchuk initialised the old way
+|-
+| class="text-center tint-red-light" | 0xFEFE
+| class="text-center tint-green-light" | 0000 A420 0000
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/Nunchuck|Nunchuk]]
+|-
+| class="text-center tint-red-light" | 0xFDFD
+| class="text-center tint-green-light" | 0000 A420 0101
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/Classic_Controller|Classic Controller]]
+|-
+| class="text-center tint-red-light" | 0xFDFD
+| class="text-center tint-green-light" | 0100 A420 0101
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/Classic_Controller_Pro|Classic Controller Pro]] & NES/SNES controller from the NES/SNES mini
+|-
+| class="text-center tint-red-light" | 0xFEEB
+| class="text-center tint-green-light" | FF00 A420 0013
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/Drawsome_Tablet|Drawsome Graphics Tablet]]
+|-
+| class="text-center tint-red-light" | 0xFDFB
+| class="text-center tint-green-light" | 0000 A420 0103
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/Guitar Hero (Wii) Guitars|GH3 or GHWT Guitar]]
+|-
+| class="text-center tint-red-light" | 0xFDFB
+| class="text-center tint-green-light" | 0100 A420 0103
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/Guitar Hero World Tour (Wii) Drums|Guitar Hero World Tour Drums]]
+|-
+| class="text-center tint-green-light" | 0300 A420 0103*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | [[Wiimote/Extension Controllers/DJ Hero (Wii) Turntable|DJ Hero Turntable]]
+|-
+| class="text-center tint-green-light" | 0000 A420 0111*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | [[Wiimote/Extension Controllers/TaTaCon|Taiko no Tatsujin TaTaCon (Drum controller)]]
+|-
+| class="text-center tint-green-light" | FF00 A420 0112*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/uDraw_GameTablet|uDraw GameTablet (Graphics tablet)]]
+|-
+| class="text-center tint-green-light" | 0000 A420 0310*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | [[Wiimote/Extension_Controllers/Densha_de_GO!_(Wii)_Shinkansen_Controller|Densha de GO! Shinkansen Controller]]
+|-
+| class="text-center tint-green-light" | 0000 A420 0402*
+| class="text-center tint-green-light" | 0x2A2C
+| class="tint-blue-light" | [[Wii Balance Board]]
+|-
+| class="text-center tint-green-light" | 0000 A420 0005*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | Inactive [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]] (Built-in)
+|-
+| class="text-center tint-green-light" | 0000 A420 0405*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | Activated [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]]
+|-
+| class="text-center tint-green-light" | 0000 A420 0505*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | Activated [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]] in Nunchuck passthrough mode
+|-
+| class="text-center tint-green-light" | 0000 A420 0705*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | Activated [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]] in Classic Controller passthrough mode
+|}
+
+(4)A60000:
+
+{| class="datagrid"
+|- class="text-center"
+| style="background-color: #fdd;" | '''Encrypted'''
+| style="background-color: #dfd;" | '''Decrypted'''
+| style="background-color: #ddf;" | '''Meaning'''
+|-
+| class="text-center tint-green-light" | 0000 A620 0005*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | Inactive [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]]
+|-
+| class="text-center tint-green-light" | 0000 A620 0405*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | No-longer active [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]]
+|-
+| class="text-center tint-green-light" | 0000 A620 0505*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | No-longer nunchuk-passthrough [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]]
+|-
+| class="text-center tint-green-light" | 0000 A620 0705*
+| class="text-center tint-green-light" | 
+| class="tint-blue-light" | No-longer classic-passthrough [[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]]
+|}
+
+
+The values marked with a * are actually already unencrypted, and should not be decrypted. They are given here along with unencrypted version for those wanting to use simplified detection code. You can easily tell whether a value should be decrypted or not by looking at the other values in the 0xa400fa to 0xa400fd region.
+
+The "Partially inserted" condition allegedly occurs when the connector is loose or has a bad connection. Usually, this will correct itself upon full insertion. However, it has been known to "stick" in the partially inserted state rarely. This is a hardware glitch, the fix is to simply disconnect and reconnect the Extension Controller. Third party controllers such as wireless nunchuks also return this value if initialized with the old method, in which case the whole last 16 bytes will be FF. 
+
+Contrary to previous documentation, the 0000 0000 0000 value does NOT occur when nothing is inserted. Instead you get error 7 when you try to read the expansion type. A successful 0000 0000 0000 only occurs when a BladeFX wireless nunchuk is synced, initialized with the old method, then the adapter is unplugged, then the adapter is replugged.
+
+A [[Wii Balance Board]] extension is only found in a Wii Balance Board. Although it exposes functionality as an Extension Controller, they are not separable and this controller is documented separately.
+
+It is also possible for a built in Wii Motion Plus to show up with an unencrypted extension type of 0x0100 A620 0005
+
+=== Data format code ===
+After some research of [https://www.nintendo.co.jp/support/oss/index.html NES/SNES Classic Mini's Classic Controller driver source code], it turned out that the penultimate byte of the register block identify (e.g. the byte at offset 0x(4)A400FE) is data format code. So 0x00 is the [[Wiimote/Extension Controllers/Nunchuck|Nunchuck]] data format and 0x01 is the default [[Wiimote/Extension Controllers/Classic Controller|Classic Controller]] data format. Actually, this byte is writable for some controllers. So, official Classic Controller supports data formats 0x01, 0x02 and 0x03. Most old third party Classic Controllers supports only 0x01, NES/SNES Classic Mini tries to set the data format byte to 0x03, that's why most of them don't work. Guitar Hero controller uses mode 0x03 by default, so it shares the data format with Classic Controller, that's why guitar can be used in Wii's main menu.
+
+=== Encryption setup ===
+After the identification is read, the encryption can be set up if required. This is done by enabling encryption by writing 0xAA to extension register 0xF0, and then writing the 16-byte key to register 0x40. The key is written in 3 blocks of 6, 6, and 4 bytes. (Writing a single encryption byte to register 0x40 will work on genuine Nintendo controllers, but not on others). After this the extension can be operated in full encryption mode.
+
+== List of extension controllers ==
+*[[Wiimote/Extension Controllers/Nunchuck|Nunchuck]]
+*[[Wiimote/Extension Controllers/Classic Controller|Classic Controller]] ([[Wiimote/Extension Controllers/Classic Controller Pro|Pro]])
+*[[Wiimote/Extension_Controllers/Drawsome_Tablet|Drawsome Graphics Tablet]]
+*[[Wiimote/Extension Controllers/Guitar Hero (Wii) Guitars|Guitar Hero (Wii) Guitars]]
+*[[Wiimote/Extension Controllers/Guitar Hero World Tour (Wii) Drums|Guitar Hero World Tour (Wii) Drums]]
+*[[Wiimote/Extension Controllers/DJ Hero (Wii) Turntable|DJ Hero (Wii) Turntable]]
+*[[Wiimote/Extension Controllers/TaTaCon|Taiko no Tatsujin (Wii) TaTaCon (Drum controller)]]
+*[[Wiimote/Extension Controllers/Wii Motion Plus|Wii Motion Plus]]
+
+[[Category:Peripherals]]
